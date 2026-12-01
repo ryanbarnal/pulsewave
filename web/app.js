@@ -302,7 +302,18 @@ function initAudio() {
 /* ---------- Family media server (Pulsewave Server on the NAS) ---------- */
 const Srv = (() => {
   let cfg = store.get("server", null);       // { url, token, user, use, name, same }
-  let saveT = 0, info = null, adminUsers = [];
+  // Every family server this device is signed in to. Only these are ever shown: a server's name
+  // is only known after signing in, so nobody sees another family's server.
+  let saved = store.get("servers", null);
+  if (!saved) { saved = cfg && cfg.token ? [cfg] : []; store.set("servers", saved); }
+  let saveT = 0, info = null, adminUsers = [], keyMaker = false;
+  const same = (a, b) => !!a && !!b && clean(a.url) === clean(b.url);
+  function remember() {
+    if (!cfg || !cfg.token) return;
+    saved = saved.filter(s => !same(s, cfg)); saved.unshift({ ...cfg }); store.set("servers", saved); store.set("server", cfg);
+  }
+  function forget(c) { saved = saved.filter(s => !same(s, c)); store.set("servers", saved); }
+  const nameOf = c => (c && c.token && c.name) || "your family server";
   const on = () => !!(cfg && cfg.token && cfg.use !== false && libFromServer);
   let libFromServer = false;
   const clean = u => String(u || "").trim().replace(/\/+$/, "").replace(/\/index\.html$/, "");
@@ -334,7 +345,7 @@ const Srv = (() => {
     const [lib, ud] = await Promise.all([call("library"), call("userdata")]);
     const favs = new Set(ud.favs || []), plays = ud.plays || {};
     songs = lib.songs.map(r => mapSong(r, favs, plays));
-    try { info = await call("info"); cfg.name = info.name; } catch {}
+    try { info = await call("info"); if (info.name) cfg.name = info.name; remember(); } catch {}
     try { shares = Object.fromEntries((await call("shares")).shares.map(x => [x.playlistId, x.id])); } catch { shares = {}; }
     folders = ud.folders || [];
     playlists = [...(ud.playlists || []).filter(p => !p.ro),
@@ -358,7 +369,7 @@ const Srv = (() => {
     try {
       const r = await fetch(clean(url) + "/api/s/" + encodeURIComponent(id)), d = await r.json();
       if (!r.ok) { toast(d.error || "This listen link doesn't work any more"); return false; }
-      guestInfo = { id, url: clean(url), name: d.name, owner: d.owner, server: d.server };
+      guestInfo = { id, url: clean(url), name: d.name, owner: d.owner };
       songs = d.songs.map(x => ({ ...mapSong(x, new Set(), {}), share: id, shareUrl: clean(url) }));
       folders = [];
       playlists = [{ id: "share:" + id, name: d.name, owner: d.owner, ro: true, guest: true, songIds: songs.map(s => s.id), created: 0 }];
@@ -369,8 +380,10 @@ const Srv = (() => {
   const siteBase = () => C.site || "https://pulsewave.ryanbarnal.com/";
   function linkFor(id) {
     const pub = clean((info && info.publicUrl) || cfg.url);
-    return siteBase() + "?" + (clean(C.familyServer || "") === pub ? "" : "server=" + encodeURIComponent(pub) + "&") + "listen=" + id;
+    return siteBase() + "?server=" + encodeURIComponent(pub) + "&listen=" + id;
   }
+  // an invite link opens the website straight at this server's sign-in, without showing its name
+  const inviteLink = () => siteBase() + "?server=" + encodeURIComponent(clean((info && info.publicUrl) || cfg.url));
   async function listenLink(p) {
     try {
       await pushUser();
@@ -389,9 +402,9 @@ const Srv = (() => {
     try { await call("shares/" + id, { method: "DELETE" }); delete shares[p.id]; toast("Listen link turned off"); render(); } catch (e) { toast(e.message); }
   }
   function banner() {
-    if (guestInfo) return `<div class="guest-banner">${ic("headphones")}<span><b>${esc(guestInfo.name)}</b> · shared by ${esc(guestInfo.owner)} from ${esc(guestInfo.server)}</span>
+    if (guestInfo) return `<div class="guest-banner">${ic("headphones")}<span><b>${esc(guestInfo.name)}</b> · shared by ${esc(guestInfo.owner)}</span>
       <button class="btn" data-act="srv-signin">Sign in</button><button class="btn" data-act="guest-exit">My library</button></div>`;
-    if (cfg && cfg.url && !cfg.token && cfg.use !== false) return `<button class="signin-card" data-act="srv-signin"><span class="big">${ic("home")}</span><span><b>Sign in to ${esc(cfg.name || "the family server")}</b><small>Family member? Sign in to hear the family's music and your playlists.</small></span><span class="chev">›</span></button>`;
+    if (cfg && cfg.url && !cfg.token && cfg.use !== false) return `<button class="signin-card" data-act="srv-signin"><span class="big">${ic("home")}</span><span><b>Sign in to ${esc(nameOf(cfg))}</b><small>Family member? Sign in to hear the family's music and your playlists.</small></span><span class="chev">›</span></button>`;
     return "";
   }
   async function putLyrics(s) { try { await call("lyrics/" + s.id, { method: "PUT", body: s.lrc || "" }); s.hasLrc = !!s.lrc; } catch (e) { toast("Couldn't save lyrics to the server: " + e.message); } }
@@ -438,35 +451,35 @@ const Srv = (() => {
           info = await r.json();
           if (info.pulsewaveServer) {
             const here = clean(location.origin + location.pathname.replace(/[^/]*$/, ""));
-            if (!cfg || clean(cfg.url) !== here) { cfg = { url: here, token: null, use: true, same: true }; store.set("server", cfg); }
-            cfg.name = info.name; cfg.same = true;
+            if (!cfg || clean(cfg.url) !== here) { cfg = saved.find(s => clean(s.url) === here) || { url: here, token: null, use: true }; store.set("server", cfg); }
+            cfg.same = true;
           }
         }
       } catch {}
     }
     const qp = new URLSearchParams(location.search), qServer = qp.get("server"), listen = qp.get("listen");
     if (qServer || listen) history.replaceState(null, "", location.pathname);
-    if (qServer && /^https?:\/\//.test(qServer) && (!cfg || clean(cfg.url) !== clean(qServer))) { cfg = { url: clean(qServer), token: null, use: true }; store.set("server", cfg); }
-    if (!cfg && C.familyServer) cfg = { url: clean(C.familyServer), token: null, use: true };   // the website knows the family server
-    if (listen && cfg && await guest(listen, cfg.url)) { badge(); return true; }
+    if (qServer && /^https?:\/\//.test(qServer) && (!cfg || clean(cfg.url) !== clean(qServer))) { cfg = saved.find(s => clean(s.url) === clean(qServer)) || { url: clean(qServer), token: null, use: true }; store.set("server", cfg); }
+    // listen links made before 1.14 have no server in them; they came from the old default server
+    const lsrv = qServer || (cfg && !cfg.token ? cfg.url : null) || C.oldListenServer || (cfg && cfg.url);
+    if (listen && lsrv && await guest(listen, lsrv)) { badge(); return true; }
     badge();
     if (!cfg || cfg.use === false) return false;
     if (!cfg.token) {
       if (cfg.same || qServer) setTimeout(open, 50);
-      else call("info", {}, { url: cfg.url }).then(i => { cfg.name = i.name; render(); }).catch(() => {});
       return false;
     }
     try { await loadLibrary(); badge(); return true; }
     catch (e) { if (cfg.token) toast("The family server can't be reached right now, so you're seeing this device's library."); return false; }
   }
-  function badge() { const b = $("#srvBtn"); b.classList.toggle("linked", !!(cfg && cfg.token && cfg.use !== false)); b.title = cfg && cfg.name ? cfg.name : "Family server"; }
+  function badge() { const b = $("#srvBtn"); b.classList.toggle("linked", !!(cfg && cfg.token && cfg.use !== false)); b.title = cfg && cfg.token && cfg.name ? cfg.name : "Family server"; }
 
   /* --- the Family server window --- */
   const B = () => $("#srvBody");
   async function open() {
     $("#srvModal").classList.remove("hidden");
     if (!cfg || !cfg.url) return viewAddress();
-    try { info = await call("info", {}, { url: cfg.url }); cfg.name = info.name; store.set("server", cfg); }
+    try { info = await call("info", {}, cfg); if (info.name) cfg.name = info.name; store.set("server", cfg); }
     catch { return viewAddress("Can't reach the server at " + cfg.url + ". Check the address and that the NAS is on."); }
     if (info.setup) return viewSetup();
     if (!cfg.token) return viewLogin();
@@ -476,7 +489,9 @@ const Srv = (() => {
   function msg(t, bad) { const m = $("#srvMsg"); if (m) { m.textContent = t || ""; m.classList.toggle("bad", !!bad); } }
   function viewAddress(problem) {
     const mixed = location.protocol === "https:";
-    B().innerHTML = `<p>Enter the address of your family's Pulsewave Server, for example <code>http://192.168.1.20:8095</code> at home, or the Tailscale name like <code>http://nas:8095</code>.</p>
+    B().innerHTML = `${saved.length ? `<p><a href="#" id="srvBack">‹ Back to my family servers</a></p>` : ""}
+      <p>Got an <b>invite link</b> from your family? Just open it, and you'll land on the sign-in.</p>
+      <p>Or enter the address of your family's Pulsewave Server, for example <code>https://music.yourfamily.com</code>, or <code>http://192.168.1.20:8095</code> at home.</p>
       <div class="srv-row"><input id="srvUrl" type="url" placeholder="http://192.168.1.20:8095" value="${esc(cfg && cfg.url || "")}"><button class="btn primary" id="srvGo">Connect</button></div>
       ${mixed ? `<p class="muted small">Tip: on this website, browsers block plain <b>http://</b> servers. Open the server's address directly in your browser instead. It has Pulsewave built in.</p>` : ""}
       <p id="srvMsg" class="srv-msg${problem ? " bad" : ""}">${esc(problem || "")}</p>`;
@@ -485,13 +500,15 @@ const Srv = (() => {
       if (!/^https?:\/\//.test(u)) u = "http://" + u;
       if (mixed && u.startsWith("http:")) { msg("Opening the server directly…"); location.href = u + "/"; return; }
       msg("Connecting…");
-      try { const i = await call("info", {}, { url: u }); if (!i.pulsewaveServer) throw 0; cfg = { url: u, token: null, use: true, name: i.name }; store.set("server", cfg); open(); }
+      try { const i = await call("info", {}, { url: u }); if (!i.pulsewaveServer) throw 0; cfg = saved.find(s => clean(s.url) === u) || { url: u, token: null, use: true }; store.set("server", cfg); open(); }
       catch { msg("No Pulsewave Server found at that address.", true); }
     };
     $("#srvUrl").onkeydown = e => { if (e.key === "Enter") $("#srvGo").click(); };
+    const bk = $("#srvBack"); if (bk) bk.onclick = e => { e.preventDefault(); switchTo(saved[0]); };
   }
+  function switchTo(c) { cfg = { ...c, use: true }; store.set("server", cfg); location.reload(); }
   function viewSetup() {
-    B().innerHTML = `<p><b>Welcome to ${esc(info.name)}!</b> First, create the <b>admin</b> account. That's you. You'll add your family next.</p>
+    B().innerHTML = `<p><b>Welcome to your new family server!</b> First, create the <b>admin</b> account. That's you. You'll add your family next.</p>
       <div class="srv-form"><input id="srvName" placeholder="Your name" autocomplete="username"><input id="srvPass" type="password" placeholder="Password (6+ characters)" autocomplete="new-password">
       <button class="btn primary" id="srvDo">Create admin account</button></div><p id="srvMsg" class="srv-msg"></p>`;
     $("#srvDo").onclick = async () => {
@@ -500,45 +517,63 @@ const Srv = (() => {
     };
   }
   function viewLogin() {
-    B().innerHTML = `<p>Sign in to <b>${esc(cfg.name || "the family server")}</b>.</p>
+    B().innerHTML = `<p>Sign in to <b>your family server</b> with the name and password your family gave you.</p>
       <div class="srv-form"><input id="srvName" placeholder="Name" autocomplete="username" autocapitalize="none"><input id="srvPass" type="password" placeholder="Password" autocomplete="current-password">
       <button class="btn primary" id="srvDo">Sign in</button></div><p id="srvMsg" class="srv-msg"></p>
-      ${cfg.same ? "" : `<p class="muted small"><a href="#" id="srvOther">Use a different server</a></p>`}`;
+      ${cfg.same ? "" : `<p class="muted small"><a href="#" id="srvOther">Use a different server</a>${saved.length ? ` · <a href="#" id="srvBack">Back to my family servers</a>` : ""}</p>`}`;
     const go = async () => { try { const r = await call("login", { method: "POST", json: { name: $("#srvName").value, password: $("#srvPass").value } }, { url: cfg.url }); signedIn(r); } catch (e) { msg(e.message, true); } };
     $("#srvDo").onclick = go; $("#srvPass").onkeydown = e => { if (e.key === "Enter") go(); };
     const o = $("#srvOther"); if (o) o.onclick = e => { e.preventDefault(); viewAddress(); };
+    const bk = $("#srvBack"); if (bk) bk.onclick = e => { e.preventDefault(); switchTo(saved[0]); };
     setTimeout(() => $("#srvName").focus(), 30);
   }
   async function signedIn(r) {
     cfg.token = r.token; cfg.user = r.user; cfg.use = true; store.set("server", cfg);
+    try { const me = await call("me"); cfg.name = me.serverName || cfg.name; } catch {}
+    remember();
     try { await loadLibrary(); } catch {}
     badge(); go({ type: "playlists" }); toast(`Welcome, ${r.user.name}!`);
     viewAccount();
   }
   async function viewAccount() {
-    try { const me = await call("me"); cfg.user = me.user; store.set("server", cfg); } catch { return; }
+    try { const me = await call("me"); cfg.user = me.user; cfg.name = me.serverName || cfg.name; keyMaker = !!me.keyMaker; if (me.publicUrl) info = { ...(info || {}), publicUrl: me.publicUrl }; remember(); } catch { return; }
     const u = cfg.user;
-    B().innerHTML = `<div class="srv-me"><span class="avatar">${esc(u.name[0].toUpperCase())}</span>
+    const others = saved.filter(s => !same(s, cfg));
+    B().innerHTML = `${others.length ? `<div class="srv-list"><b class="small muted">My family servers</b>
+        <div class="srv-pick"><span class="on">${esc(nameOf(cfg))}</span>${others.map((s, i) => `<button class="btn" data-sw="${i}" title="Signed in as ${esc(s.user ? s.user.name : "")}">${esc(nameOf(s))}</button>`).join("")}</div></div>` : ""}
+      <div class="srv-me"><span class="avatar">${esc(u.name[0].toUpperCase())}</span>
         <span><b>${esc(u.name)}</b><small>${u.admin ? "Admin" : u.upload ? "Family · can add music" : "Family"} · ${esc(cfg.name || "")}</small></span></div>
       <label class="switch srv-use"><input type="checkbox" id="srvUse"${cfg.use !== false ? " checked" : ""}> Show the <b>family library</b> on this device <small class="muted">(off = this device's own library)</small></label>
-      <div class="srv-actions"><button class="btn" id="srvPw">Change password</button><button class="btn" id="srvOut">Sign out</button>${cfg.same ? "" : `<button class="btn" id="srvForget">Forget server</button>`}</div>
+      <div class="srv-actions"><button class="btn" id="srvPw">Change password</button><button class="btn" id="srvOut">Sign out</button>${cfg.same ? "" : `<button class="btn" id="srvAddOther">Add another family server</button>`}</div>
       <p id="srvMsg" class="srv-msg"></p>
-      ${u.admin ? `<h3>Family members</h3><ul class="srv-users" id="srvUsers"><li class="muted">Loading…</li></ul>
+      ${u.admin ? `<h3>Invite your family</h3>
+        <p class="muted small">Add each person below, then send them this link with their name and password. The link opens Pulsewave at this server's sign-in. Only people you add can sign in, and nobody else can see this server's name.</p>
+        <div class="srv-row"><input id="srvInv" type="text" readonly value="${esc(inviteLink())}"><button class="btn" id="srvInvCopy">Copy invite link</button></div>
+        <h3>Family members</h3><ul class="srv-users" id="srvUsers"><li class="muted">Loading…</li></ul>
         <div class="srv-add"><b>Add a person</b><div class="srv-form row"><input id="nuName" placeholder="Name" autocomplete="off"><input id="nuPass" type="text" placeholder="Password (6+)" autocomplete="off"></div>
         <label class="switch"><input type="checkbox" id="nuUp"> Can add music</label> <label class="switch"><input type="checkbox" id="nuAdmin"> Admin</label>
         <button class="btn primary" id="nuGo">Add</button></div>
-        <h3>Activation keys (desktop app)</h3>
+        ${keyMaker ? `<h3>Activation keys (desktop app)</h3>
         <p class="muted small">The desktop app is free for 30 days, then needs a key. Make one for each person. One key works on all their computers. The website and phone app stay free.</p>
         <div class="srv-add"><div class="srv-form row"><input id="lkName" placeholder="Name" autocomplete="off"><input id="lkMail" type="text" placeholder="Email (optional)" autocomplete="off"></div>
         <button class="btn primary" id="lkGo">Make key</button><div id="lkOut"></div></div>
-        <ul class="srv-users" id="lkList"></ul>
+        <ul class="srv-users" id="lkList"></ul>` : ""}
         <h3>Music library</h3><p class="muted" id="srvLib">…</p>
         <div class="srv-actions"><button class="btn" id="srvScan">Rescan music folder</button><button class="btn" id="srvUnhide">Restore removed songs</button></div>
         <h3>Uploaded songs</h3><p class="muted small">Songs added from the app are kept on the NAS in their own folder, separate from your music. Deleting them here removes the files for good. Your own music is never touched.</p>
         <ul class="srv-users" id="upList"><li class="muted">Loading…</li></ul>` : ""}`;
     $("#srvUse").onchange = async e => { cfg.use = e.target.checked; store.set("server", cfg); location.reload(); };
-    $("#srvOut").onclick = async () => { try { await call("logout", { method: "POST" }); } catch {} cfg.token = null; cfg.user = null; store.set("server", cfg); location.reload(); };
-    const f = $("#srvForget"); if (f) f.onclick = () => { store.set("server", null); location.reload(); };
+    // signing out removes this server from the device; you then see your other family servers, if any
+    $("#srvOut").onclick = async () => {
+      try { await call("logout", { method: "POST" }); } catch {}
+      forget(cfg);
+      if (cfg.same) { cfg.token = null; cfg.user = null; cfg.name = null; store.set("server", cfg); }
+      else store.set("server", saved[0] ? { ...saved[0], use: true } : null);
+      location.reload();
+    };
+    const ao = $("#srvAddOther"); if (ao) ao.onclick = () => viewAddress();
+    B().querySelectorAll("[data-sw]").forEach(b => b.onclick = () => switchTo(others[+b.dataset.sw]));
+    const ivc = $("#srvInvCopy"); if (ivc) ivc.onclick = async () => { try { await navigator.clipboard.writeText(inviteLink()); toast("Invite link copied"); } catch { $("#srvInv").select(); } };
     $("#srvPw").onclick = async () => {
       const old = await ask("Current password", "", "Next"); if (!old) return;
       const nw = await ask("New password (6+ characters)", "", "Save"); if (!nw) return;
@@ -562,7 +597,7 @@ const Srv = (() => {
     $("#srvUsers").onchange = async e => { const li = e.target.closest("li[data-u]"); if (li && e.target.matches("[data-up]")) { try { await call("users/" + encodeURIComponent(li.dataset.u), { method: "PATCH", json: { upload: e.target.checked } }); } catch (er) { msg(er.message, true); } } };
     $("#nuGo").onclick = async () => {
       try { await call("users", { method: "POST", json: { name: $("#nuName").value, password: $("#nuPass").value, upload: $("#nuUp").checked, admin: $("#nuAdmin").checked } });
-        msg(`Added ${$("#nuName").value.trim()}. Send them the server address, their name and password.`); $("#nuName").value = $("#nuPass").value = ""; loadUsers(); }
+        msg(`Added ${$("#nuName").value.trim()}. Send them the invite link above, with their name and password.`); $("#nuName").value = $("#nuPass").value = ""; loadUsers(); }
       catch (er) { msg(er.message, true); }
     };
     const libInfo = async () => { try { const l = await call("library"); $("#srvLib").textContent = `${plural(l.songs.length, "song")} · last scanned ${l.scannedAt ? new Date(l.scannedAt).toLocaleString() : "never"}${l.scanning ? ` · scanning ${l.progress.done}/${l.progress.total}…` : ""}`; } catch {} };
@@ -574,8 +609,8 @@ const Srv = (() => {
         $("#lkList").innerHTML = r.licenses.length ? r.licenses.map(l => `<li><span class="un"><b>${esc(l.name)}</b><small>${esc(l.email || "no email")} · ${esc(l.date)}</small></span><button class="btn" data-key="${esc(l.key)}">Copy key</button></li>`).join("") : '<li class="muted">No keys made yet.</li>';
       } catch (er) { $("#lkList").innerHTML = `<li class="muted">${esc(er.message)}</li>`; }
     };
-    $("#lkList").onclick = async e => { const b = e.target.closest("[data-key]"); if (b) { try { await navigator.clipboard.writeText(b.dataset.key); toast("Key copied"); } catch { await ask("Activation key", b.dataset.key, "Done"); } } };
-    $("#lkGo").onclick = async () => {
+    if (keyMaker) $("#lkList").onclick = async e => { const b = e.target.closest("[data-key]"); if (b) { try { await navigator.clipboard.writeText(b.dataset.key); toast("Key copied"); } catch { await ask("Activation key", b.dataset.key, "Done"); } } };
+    if (keyMaker) $("#lkGo").onclick = async () => {
       try {
         const k = await call("licenses", { method: "POST", json: { name: $("#lkName").value, email: $("#lkMail").value } });
         $("#lkOut").innerHTML = `<p class="small">Key for <b>${esc(k.n)}</b>. Send it to them; they paste it in the desktop app under Settings → Activation:</p><textarea readonly rows="3" style="width:100%;font:12px ui-monospace,monospace">${esc(k.key)}</textarea>`;
@@ -600,7 +635,7 @@ const Srv = (() => {
       catch (er) { msg(er.message, true); }
     };
     loadUploads();
-    loadKeys();
+    if (keyMaker) loadKeys();
     loadUsers().catch(er => msg(er.message, true)); libInfo();
   }
   $("#srvBtn").onclick = open;
@@ -772,6 +807,14 @@ async function addFiles(files, quiet, folder) {
     if (cur === -1) playList(added, 0); else render();
   }
   return added;
+}
+// Add a whole folder (and the folders inside it) to the library. Unlike "Import Folder", no playlists are made.
+async function addFolder(files) {
+  files = [...files]; if (!files.length) return;
+  const music = files.filter(f => /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|webm|aiff?|alac|lrc|txt)$/i.test(f.name) || f.type.startsWith("audio/"));
+  if (!music.some(f => !/\.(lrc|txt)$/i.test(f.name))) { toast("No songs found in that folder"); return; }
+  const top = (files[0].webkitRelativePath || "").split("/")[0] || "";
+  await addFiles(music, false, top);
 }
 // Import a folder from the computer: every song in it goes into a playlist named after the folder
 async function importFolder(files) {
@@ -1070,7 +1113,7 @@ function render() {
   const q = query.toLowerCase(), match = s => !q || (s.title + " " + s.artist + " " + s.album).toLowerCase().includes(q);
 
   if (!songs.length && t !== "queue" && !query && !Srv.isGuest()) {
-    h = `<div class="lib-empty"><div class="big-ico">${ic("note")}</div><h3>Your library is empty</h3><p class="muted">Add songs from your device. They stay saved here for next time.</p><button class="btn primary" data-act="add-music">${ic("plus")}Add music</button></div>`;
+    h = `<div class="lib-empty"><div class="big-ico">${ic("note")}</div><h3>Your library is empty</h3><p class="muted">Add songs from your device. They stay saved here for next time.</p><div class="lib-empty-btns"><button class="btn primary" data-act="add-music">${ic("plus")}Add songs</button><button class="btn add-folder" data-act="add-folder">${ic("folder")}Add a folder</button></div></div>`;
   } else if (query && t !== "pick") {
     const pls = [...SMART, ...playlists].filter(p => p.name.toLowerCase().includes(q));
     curList = songs.filter(match);
@@ -1158,6 +1201,7 @@ V.addEventListener("click", e => {
   else if (act === "shuffle-all") playList(curList, 0, true);
   else if (act === "add-songs" && p) go({ type: "pick", id: p.id });
   else if (act === "add-music") $("#fileInput").click();
+  else if (act === "add-folder") $("#addFolderInput").click();
   else if (act === "srv-signin") Srv.open();
   else if (act === "guest-exit") location.href = location.pathname;
   else if (act === "pl-copy" && p) { const np = { id: uid(), name: p.name, songIds: [...p.songIds], created: Date.now() }; playlists.push(np); savePl(np); toast(`Copied “${p.name}” to your playlists`); go({ type: "playlist", id: np.id }); }
@@ -1176,6 +1220,9 @@ V.addEventListener("dragend", () => { if (dragI >= 0) { dragI = -1; render(); } 
 $$("#libNav button").forEach(b => b.onclick = () => go({ type: b.dataset.view }));
 $("#libSearch").oninput = e => { query = e.target.value.trim(); render(); };
 $("#folderInput").onchange = e => { importFolder(e.target.files); e.target.value = ""; };
+$("#addFolderInput").onchange = e => { addFolder(e.target.files); e.target.value = ""; };
+// phones can't pick folders, so the button only shows where it works
+if (!("webkitdirectory" in document.createElement("input")) || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) document.documentElement.classList.add("no-folder-pick");
 
 (async () => {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}
@@ -2078,6 +2125,80 @@ function updateMini() {
   const a = artUrl(t); if ($("#miniArt").getAttribute("src") !== a) $("#miniArt").src = a;
 }
 
+/* ---------- Buy a key (desktop app), like Uma Farm: price, how to pay, then a short form ----------
+   Price and payment details come from ryanbarnal.com, so they can change without a new version.
+   The order reaches Ryan by email; he checks the payment and emails the key, usually within a day. */
+const Buy = (() => {
+  const API = C.buyApi || "https://ryanbarnal.com/pulsewave/api/";
+  const m = $("#buyModal"), body = $("#buyBody"), form = $("#buyForm"), send = $("#buySend"), msgEl = $("#buyMsg");
+  const price = p => `${p.currency === "PHP" ? "₱" : p.currency + " "}${Number(p.price).toLocaleString("en-PH")}`;
+  let info = null, method = "", opened = 0, done = false;
+  const close = () => m.classList.add("hidden");
+  async function open() {
+    info = null; done = false; opened = Date.now(); msgEl.textContent = "";
+    $("#buyTitle").textContent = `Buy ${C.name}`; $("#buyCancel").textContent = "Cancel"; send.classList.add("hidden");
+    body.innerHTML = '<p class="muted">Loading payment details…</p>';
+    m.classList.remove("hidden");
+    try { const r = await fetch(API + "buy/info", { cache: "no-store" }); info = await r.json(); if (!r.ok) throw 0; }
+    catch { body.innerHTML = '<p>Couldn’t load the payment details. Check your internet connection and try again.</p><p class="small muted">You can also email contact@ryanbarnal.com to buy a key.</p>'; return; }
+    if (!info.methods || !info.methods.length) { body.innerHTML = "<p>Keys can’t be bought in the app right now. Please email contact@ryanbarnal.com.</p>"; return; }
+    method = info.methods[0].id; const p = info.product;
+    body.innerHTML = `
+      <div class="buy-head"><div class="buy-price">${esc(price(p))}</div><div class="muted small">${esc(p.name)}. Pay once. ${esc(p.note)}</div></div>
+      <h3 class="buy-step">1. Pay</h3>
+      <div class="seg buy-tabs" role="tablist">${info.methods.map(x => `<button type="button" role="tab" data-m="${esc(x.id)}">${esc(x.name)}</button>`).join("")}</div>
+      <div class="buy-pay" id="buyPay"></div>
+      <h3 class="buy-step">2. Tell us you’ve paid</h3>
+      <div class="buy-grid">
+        <label class="field"><span>Your name, as it should appear on the key</span><input name="name" type="text" required autocomplete="name"></label>
+        <label class="field"><span>Email (your key is sent here)</span><input name="email" type="email" required autocomplete="email"></label>
+        <label class="field"><span>Reference number from your receipt</span><input name="reference" type="text" required autocomplete="off"></label>
+        <label class="field"><span>Mobile number (optional)</span><input name="mobile" type="tel" autocomplete="tel"></label>
+      </div>
+      <input type="hidden" name="method" value="${esc(method)}">
+      <label class="hp" aria-hidden="true">Website <input name="website" type="text" tabindex="-1" autocomplete="off"></label>
+      <p class="small muted" style="margin-top:10px">Your key is usually emailed within a day, after the payment is checked. Then paste it in Settings → Activation.</p>`;
+    const showPay = () => {
+      const x = info.methods.find(y => y.id === method);
+      form.elements.method.value = method;
+      body.querySelectorAll("[data-m]").forEach(b => b.classList.toggle("active", b.dataset.m === method));
+      const acct = (x.details || "").match(/\d{8,}/);
+      $("#buyPay").innerHTML = `${x.qr ? `<img class="buy-qr" src="${esc(x.qr)}" alt="${esc(x.name)} QR code">` : ""}
+        <div class="buy-details"><p class="buy-amount">Send exactly ${esc(price(info.product))}</p>
+        ${(x.details || "").split("\n").filter(l => l.trim()).map(l => `<p>${esc(l)}</p>`).join("")}
+        ${x.note ? `<p class="small muted">${esc(x.note)}</p>` : ""}
+        ${acct ? `<button type="button" class="btn" data-copy="${esc(acct[0])}">Copy account number</button>` : ""}</div>`;
+      const cp = $("#buyPay [data-copy]"); if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(cp.dataset.copy); toast("Account number copied"); } catch {} };
+    };
+    body.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { method = b.dataset.m; showPay(); });
+    showPay(); send.classList.remove("hidden");
+  }
+  form.onsubmit = async e => {
+    e.preventDefault(); if (!info || done) return;
+    const d = Object.fromEntries(new FormData(form));
+    msgEl.textContent = "";
+    if (!String(d.name || "").trim()) return msgEl.textContent = "Enter your name.";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(d.email || "").trim())) return msgEl.textContent = "Enter a valid email address. Your key is sent there.";
+    if (String(d.reference || "").trim().length < 4) return msgEl.textContent = "Enter the reference number from your receipt.";
+    send.disabled = true;
+    try {
+      const r = await fetch(API + "buy/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...d, elapsed: Date.now() - opened, device: window.pulsewaveDesktop ? "Pulsewave desktop app" : "Pulsewave web app" }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { msgEl.textContent = Object.values(j.errors || {})[0] || j.error || "Something went wrong. Try again."; return; }
+      done = true; send.classList.add("hidden"); $("#buyCancel").textContent = "Close"; $("#buyTitle").textContent = "Thank you";
+      const email = String(d.email).trim();
+      body.innerHTML = `<p>Your order <b>${esc(j.order)}</b> has been sent.</p>
+        <p>Ryan checks the payment and emails your activation key to <b>${esc(email)}</b>, usually within a day.</p>
+        <p class="muted">When it arrives, open Settings → Activation and paste it (or paste it on the trial screen). Keep the email: you need the key again on a new computer.</p>
+        <p class="small muted">Questions? Email contact@ryanbarnal.com and quote ${esc(j.order)}.</p>`;
+    } catch { msgEl.textContent = "Couldn’t send the order. Check your internet connection and try again."; }
+    finally { send.disabled = false; }
+  };
+  $("#buyCancel").onclick = close; $("#buyClose").onclick = close;
+  m.onclick = e => { if (e.target === m) close(); };
+  return { open };
+})();
+
 /* ---------- Desktop app: update bar (like DupeSort) ---------- */
 (() => {
   const D = window.pulsewaveDesktop; if (!D || !D.onUpdate) return;
@@ -2133,6 +2254,7 @@ function updateMini() {
     await refresh(); toast(`Activated. Thank you, ${r.name}!`);
   }
   $("#lockGo").onclick = () => activate($("#lockKey").value, $("#lockMsg"));
+  $("#lockBuy").onclick = $("#setLicBuy").onclick = () => Buy.open();
   $("#setLicGo").onclick = () => activate($("#setLicKey").value);
   $("#lockGet").onclick = $("#setLicGet").onclick = e => { e.preventDefault(); window.open(KEY_PAGE); };
   $("#lockWeb").onclick = e => { e.preventDefault(); window.open(C.site || "https://pulsewave.ryanbarnal.com/"); };

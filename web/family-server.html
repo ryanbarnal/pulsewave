@@ -16,8 +16,13 @@ code{background:#ffffff14;border-radius:5px;padding:1px 5px;font-size:.92em}pre 
 table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;padding:7px;border-bottom:1px solid #ffffff14;vertical-align:top}
 footer{text-align:center;color:var(--muted);padding:20px 16px 40px}footer strong{color:var(--text)}
 body{font-weight:300}b,strong,h1,h3{font-weight:500}h1{font-weight:300;letter-spacing:.02em}section,nav,.card{border:1px solid #ffffff14}.btn{border:1px solid #fff!important;color:#fff!important;font-weight:400!important}.step{background:transparent!important;border:1px solid #fff;font-weight:400}.note{border-left:1px solid #fff!important}a{color:#fff}</style></head><body>
-<header><img src="logo.svg" alt=""><h1>Pulsewave Family Server</h1><p class="muted">Your own private music service on your QNAP NAS. Set it up once, and the whole family can listen anywhere.</p></header>
+<header><img src="logo.svg" alt=""><h1>Pulsewave Family Server</h1><p class="muted">Your own private music service on your NAS or home computer. Set it up once, and the whole family can listen anywhere.</p></header>
 <main>
+
+<section><h2>Can any family have one?</h2>
+<p><b>Yes.</b> Every family runs its <b>own</b> server, at home, with its own music, accounts and address. Servers are completely separate: nobody can see another family's server, its name or its music. Each person only ever sees the family servers they've signed in to, and can switch between them under 🏠 if they belong to more than one.</p>
+<p>You need a computer or NAS that stays on, with <b>Docker</b> (on QNAP it's called Container Station; Synology calls it Container Manager). The steps below use a QNAP; other NAS models and computers work the same way. For an address that works from anywhere, you also need a domain name on Cloudflare (from about $10 a year).</p>
+</section>
 
 <section><h2>What you get</h2>
 <ul>
@@ -28,7 +33,7 @@ body{font-weight:300}b,strong,h1,h3{font-weight:500}h1{font-weight:300;letter-sp
 <li><b>Private:</b> no cloud and no subscription. Your music never leaves your home except to your family's devices.</li>
 </ul></section>
 
-<section><h2>Set up on the QNAP TS-264 (about 15 minutes)</h2>
+<section><h2>Set up on a QNAP NAS (about 15 minutes)</h2>
 
 <h3><span class="step">1</span>Install Container Station</h3>
 <p>On the NAS, open <b>App Center</b>, search <b>Container Station</b>, and click <b>Install</b>. This lets the NAS run apps like Pulsewave Server. Installing it also creates a shared folder called <code>Container</code>.</p>
@@ -41,14 +46,14 @@ body{font-weight:300}b,strong,h1,h3{font-weight:500}h1{font-weight:300;letter-sp
 <p>Open <b>Container Station → Applications → Create</b>. Name it <code>pulsewave</code> and paste this:</p>
 <pre><button class="copy" onclick="navigator.clipboard.writeText(this.nextElementSibling.textContent);this.textContent='Copied ✓'">Copy</button><code>services:
   pulsewave:
-    image: ghcr.io/ryanbarnal/pulsewave-server:1.8.1
+    image: ghcr.io/ryanbarnal/pulsewave-server:1.9.0
     container_name: pulsewave
     restart: unless-stopped
     ports:
       - "8095:8095"            # at home: http://NAS-IP:8095
     environment:
-      SERVER_NAME: "Barnal Family Music"
-      PUBLIC_URL: "https://media.ryanbarnal.com"
+      SERVER_NAME: "Our Family Music"   # only signed-in family members see this
+      PUBLIC_URL: "https://music.yourdomain.com"
       TRUST_PROXY: "1"         # visitors arrive through Cloudflare; use their real address for lock-outs
       RESCAN_HOURS: "6"
     volumes:
@@ -58,7 +63,7 @@ body{font-weight:300}b,strong,h1,h3{font-weight:500}h1{font-weight:300;letter-sp
       # accounts, playlists, favorites, listen links, lyrics and cover-art cache
       - /share/Container/pulsewave:/data
 
-  # Publishes the server securely at https://media.ryanbarnal.com, with no router changes
+  # Publishes the server securely at https://music.yourdomain.com, with no router changes
   tunnel:
     image: cloudflare/cloudflared:2026.10.7
     container_name: pulsewave-tunnel
@@ -68,18 +73,18 @@ body{font-weight:300}b,strong,h1,h3{font-weight:500}h1{font-weight:300;letter-sp
       TUNNEL_TOKEN: "PASTE-YOUR-CLOUDFLARE-TUNNEL-TOKEN-HERE"
     depends_on:
       - pulsewave</code></pre>
-<p>If your music is elsewhere, change <code>/share/Multimedia/Music</code> to its path. Change <code>SERVER_NAME</code> to whatever you like. Leave <code>TUNNEL_TOKEN</code> as it is for now. You'll paste it in step 7. (Until then the <code>pulsewave-tunnel</code> app will show as stopped or restarting, and that's expected.) Click <b>Create</b>. The NAS downloads Pulsewave Server and starts it. The first scan of a big music collection can take several minutes.</p>
+<p>If your music is elsewhere, change <code>/share/Multimedia/Music</code> to its path. Change <code>SERVER_NAME</code> to whatever you like, and <code>PUBLIC_URL</code> to the address you'll set up in step 6. Leave <code>TUNNEL_TOKEN</code> as it is for now. You'll paste it in step 7. (Until then the <code>pulsewave-tunnel</code> app will show as stopped or restarting, and that's expected.) Click <b>Create</b>. The NAS downloads Pulsewave Server and starts it. The first scan of a big music collection can take several minutes.</p>
 
 <h3><span class="step">4</span>Create your admin account</h3>
 <p>On a computer at home, open <code>http://<i>NAS-IP</i>:8095</code>, for example <code>http://192.168.1.20:8095</code>. You'll find the NAS IP in Qfinder or on the QTS desktop under <b>Control Panel → Network &amp; Virtual Switch</b>. Pulsewave opens and asks you to <b>create the admin account</b>. That's you.</p>
 <div class="note">If the page doesn't open, check that QTS's firewall (QuFirewall) allows port <b>8095</b>.</div>
 
 <h3><span class="step">5</span>Add your family</h3>
-<p>Tap <b>🏠</b> at the top → <b>Add a person</b>. Give each person a name and a starting password. Tick <b>Can add music</b> for anyone you trust to upload songs. Send each person the address, their name and their password. They can change the password themselves under 🏠.</p>
+<p>Tap <b>🏠</b> at the top → <b>Add a person</b>. Give each person a name and a starting password. Tick <b>Can add music</b> for anyone you trust to upload songs. Then press <b>Copy invite link</b> and send it to each person with their name and password. The link opens Pulsewave right at your server's sign-in. They can change the password themselves under 🏠.</p>
 </section>
 
-<section><h2>Your public address: media.ryanbarnal.com (Cloudflare Tunnel)</h2>
-<p>This lets the family use Pulsewave from <b>anywhere</b>, right on <b>pulsewave.ryanbarnal.com</b>, with nothing to install and no router changes. Cloudflare securely connects <code>https://media.ryanbarnal.com</code> to your NAS.</p>
+<section><h2>Your public address (Cloudflare Tunnel)</h2>
+<p>This lets the family use Pulsewave from <b>anywhere</b>, right on <b>pulsewave.ryanbarnal.com</b>, with nothing to install and no router changes. Cloudflare securely connects an address on your own domain, such as <code>https://music.yourdomain.com</code>, to your NAS.</p>
 
 <h3><span class="step">6</span>Create the tunnel in Cloudflare</h3>
 <ol>
@@ -87,21 +92,21 @@ body{font-weight:300}b,strong,h1,h3{font-weight:500}h1{font-weight:300;letter-sp
 <li>Go to <b>Networks → Tunnels → Create a tunnel</b> → choose <b>Cloudflared</b> → name it <code>pulsewave</code> → <b>Save</b>.</li>
 <li>On "Install and run a connector", choose <b>Docker</b>. You'll see a command ending in <code>--token eyJh…</code>. Copy <b>only the long token</b> after <code>--token</code>.</li>
 <li>Click <b>Next</b>, then add a <b>Public hostname</b>:<br>
-Subdomain <code>media</code> · Domain <code>ryanbarnal.com</code> · Type <code>HTTP</code> · URL <code>pulsewave:8095</code> → <b>Save tunnel</b>. Cloudflare creates the DNS record for you.</li>
+Subdomain <code>music</code> · Domain <i>your domain</i> · Type <code>HTTP</code> · URL <code>pulsewave:8095</code> → <b>Save tunnel</b>. Cloudflare creates the DNS record for you.</li>
 </ol>
 
 <h3><span class="step">7</span>Paste the token on the NAS</h3>
 <p>In <b>Container Station → Applications → pulsewave</b>, edit the YAML. Replace <code>PASTE-YOUR-CLOUDFLARE-TUNNEL-TOKEN-HERE</code> with your token, keeping the quotes, then save and recreate the app. Within a minute the tunnel shows <b>Healthy</b> in Cloudflare.</p>
 
 <h3><span class="step">8</span>Try it</h3>
-<p>On your phone with Wi-Fi off, open <a href="https://media.ryanbarnal.com">https://media.ryanbarnal.com</a>. Pulsewave should open. Then open <a href="https://pulsewave.ryanbarnal.com">pulsewave.ryanbarnal.com</a>. The Library shows <b>Sign in to Barnal Family Music</b>.</p>
+<p>On your phone with Wi-Fi off, open your address, for example <code>https://music.yourdomain.com</code>. Pulsewave should open and ask you to sign in. Then, in 🏠, press <b>Copy invite link</b> and open that link: it opens pulsewave.ryanbarnal.com at your server's sign-in.</p>
 
 <div class="note"><b>Keep the token secret.</b> Anyone with it could run your tunnel. If it leaks, delete the tunnel in Cloudflare and make a new one.</div>
 </section>
 
 <section><h2>How your family listens</h2>
 <h3>With an account (full experience)</h3>
-<p>They open <b>pulsewave.ryanbarnal.com</b> → <b>Sign in to Barnal Family Music</b> → enter the name and password you gave them. They get the whole family library, their own favorites and playlists, playlists others shared, lyrics and karaoke. On a phone, use <b>Add to Home Screen</b> so it opens like an app.</p>
+<p>They open the <b>invite link</b> you sent → enter the name and password you gave them. Once signed in, they see your server's name, and pulsewave.ryanbarnal.com remembers it on that device. They get the whole family library, their own favorites and playlists, playlists others shared, lyrics and karaoke. On a phone, use <b>Add to Home Screen</b> so it opens like an app.</p>
 <h3>With a listen link (no account)</h3>
 <p>Open any of your playlists → <b>⋯ → Make a listen link</b>. The link is copied, ready to paste into Messenger, Viber, WhatsApp or email. Anyone who opens it can play <b>that playlist only</b> on pulsewave.ryanbarnal.com, with lyrics and visuals, without signing in. The link always plays your latest version of the playlist. Use <b>⋯ → Turn off listen link</b> to stop it at any time.</p>
 </section>
@@ -123,7 +128,7 @@ Subdomain <code>media</code> · Domain <code>ryanbarnal.com</code> · Type <code
 <tr><td>iPhone / iPad</td><td>Open the server address in <b>Safari</b> → Share → <b>Add to Home Screen</b>. It opens like an app.</td></tr>
 <tr><td>Android</td><td>Open it in <b>Chrome</b> → ⋮ → <b>Add to Home screen</b>.</td></tr>
 <tr><td>Windows / Mac browser</td><td>Just open the address and bookmark it.</td></tr>
-<tr><td>Pulsewave desktop app</td><td>Tap <b>🏠</b> → enter the server address → sign in.</td></tr>
+<tr><td>Pulsewave desktop app</td><td>Tap <b>🏠</b> → enter the server address → sign in. Belong to more than one family? <b>🏠 → Add another family server</b>, then switch between them in 🏠.</td></tr>
 </table>
 <p>In 🏠 you can switch between the <b>family library</b> and the device's <b>own library</b> at any time. Device-only songs aren't affected.</p>
 <div class="note">With the Cloudflare address set up, <b>pulsewave.ryanbarnal.com</b> connects to your server directly. Without it (home-only or Tailscale), open the server's own address instead. Browsers block plain <code>http://</code> servers on secure <code>https://</code> pages, but the server has the full Pulsewave app built in.</div>

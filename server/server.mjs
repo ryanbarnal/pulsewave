@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { parseFile } from "music-metadata";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "1.8.1";
+const VERSION = "1.9.0";
 const PORT = +(process.env.PORT || 8095);
 const MUSIC_DIR = path.resolve(process.env.MUSIC_DIR || "/music");
 const DATA_DIR = path.resolve(process.env.DATA_DIR || "/data");
@@ -234,6 +234,9 @@ function pruneCache() {
    The NAS keeps a private signing key (never leaves /data). Each key = details + signature.
    The desktop app carries only the public key, so it can check keys offline but can't make them. */
 const LIC_FILE = path.join(DATA_DIR, "license-signing-key.pem");
+// Only the Pulsewave owner's server makes keys: the maker shows where a signing key already exists,
+// or when KEY_MAKER=1 is set. Other families' servers never show it.
+const keyMaker = () => fs.existsSync(LIC_FILE) || process.env.KEY_MAKER === "1";
 function licKeys() {
   if (!fs.existsSync(LIC_FILE)) {
     const { privateKey } = crypto.generateKeyPairSync("ed25519");
@@ -289,8 +292,9 @@ const safeName = n => String(n || "").replace(/[\/\\:*?"<>|\x00-\x1f]/g, "_").re
 async function api(req, res, url) {
   const p = url.pathname.replace(/^\/api\//, ""), M = req.method, ip = ipOf(req);
   // the public half is safe to share: it can only check keys, not make them
-  if (p === "license-public-key") return send(res, 200, { publicKey: licKeys().pub });
-  if (p === "info") return send(res, 200, { pulsewaveServer: true, name: SERVER_NAME, version: VERSION, setup: Object.keys(db.users).length === 0, publicUrl: PUBLIC_URL || null, transcode: hasFfmpeg });
+  if (p === "license-public-key") return fs.existsSync(LIC_FILE) ? send(res, 200, { publicKey: licKeys().pub }) : err(res, 404, "Not found");
+  // The server's name is only shown to signed-in members, so outsiders can't see whose server it is
+  if (p === "info") return send(res, 200, { pulsewaveServer: true, name: auth(req, url) ? SERVER_NAME : null, version: VERSION, setup: Object.keys(db.users).length === 0, publicUrl: PUBLIC_URL || null, transcode: hasFfmpeg });
 
   if (p === "setup" && M === "POST") {
     if (Object.keys(db.users).length) return err(res, 403, "Already set up");
@@ -312,7 +316,7 @@ async function api(req, res, url) {
   let sm;
   if ((sm = /^s\/([A-Za-z0-9_-]{16,40})$/.exec(p)) && M === "GET") {
     const sh = shareSongs(sm[1]); if (!sh) return err(res, 404, "This listen link was turned off or doesn't exist");
-    return send(res, 200, { name: sh.pl.name, owner: sh.share.owner, server: SERVER_NAME, songs: sh.songs.map(songOut) });
+    return send(res, 200, { name: sh.pl.name, owner: sh.share.owner, songs: sh.songs.map(songOut) });
   }
   const me = auth(req, url);
   const sid = url.searchParams.get("s");
@@ -321,7 +325,7 @@ async function api(req, res, url) {
   const allowed = id => !viaShare || viaShare.ids.has(id);
 
   if (p === "logout" && M === "POST") { delete db.sessions[me.tokenHash]; saveSessions(); return send(res, 200, { ok: true }); }
-  if (p === "me") return send(res, 200, { user: publicUser(me.name, me) });
+  if (p === "me") return send(res, 200, { user: publicUser(me.name, me), serverName: SERVER_NAME, keyMaker: !!me.admin && keyMaker(), publicUrl: PUBLIC_URL || null });
   if (p === "password" && M === "POST") {
     const b = await readJson(req);
     if (!checkPw(me.name, b.old || "")) return err(res, 403, "Current password is wrong");
@@ -461,6 +465,7 @@ async function api(req, res, url) {
   /* ----- admin: activation keys ----- */
   if (p === "licenses") {
     if (!me.admin) return err(res, 403, "Admins only");
+    if (!keyMaker()) return err(res, 404, "Not found");
     if (M === "GET") return send(res, 200, { publicKey: licKeys().pub, licenses: db.licenses.slice().reverse() });
     if (M === "POST") {
       const b = await readJson(req), name = String(b.name || "").trim().slice(0, 60), email = String(b.email || "").trim().slice(0, 100);

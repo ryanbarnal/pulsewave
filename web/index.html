@@ -39,6 +39,7 @@
     <p class="muted">Thanks for trying Pulsewave. Enter your activation key to keep using the desktop app. Your music, playlists and settings are safe and waiting.</p>
     <textarea id="lockKey" rows="3" placeholder="Paste your activation key (it starts with PW1.)" spellcheck="false"></textarea>
     <button class="btn primary" id="lockGo">Activate</button>
+    <button class="btn" id="lockBuy">Buy a key</button>
     <p class="srv-msg bad" id="lockMsg"></p>
     <p class="lock-links"><a href="#" id="lockGet">How to get a key</a> · <a href="#" id="lockWeb">Use the free web app</a></p>
     <p class="muted small">Created by <strong data-credit></strong></p>
@@ -144,7 +145,8 @@
       <div class="panel" id="panel-library">
         <div class="lib-top">
           <input type="search" id="libSearch" placeholder="Search your library" aria-label="Search your library">
-          <label class="btn primary" title="Add music"><i data-ic="plus"></i>Add<input type="file" id="fileInput2" accept="audio/*,.lrc,.txt" multiple hidden></label>
+          <label class="btn primary" title="Add songs"><i data-ic="plus"></i>Add<input type="file" id="fileInput2" accept="audio/*,.lrc,.txt" multiple hidden></label>
+          <label class="btn add-folder" title="Add a whole folder of music, including the folders inside it"><i data-ic="folder"></i>Folder<input type="file" id="addFolderInput" webkitdirectory directory multiple hidden></label>
         </div>
         <div class="lib-nav" id="libNav">
           <button class="pill" data-view="playlists">Playlists</button>
@@ -301,7 +303,7 @@
     <div class="set-row hidden" id="setLicRow"><b>Activation</b>
       <p class="set-note" id="setLicText"></p>
       <div class="srv-row" id="setLicForm"><input id="setLicKey" type="text" placeholder="Activation key (PW1.…)" spellcheck="false"><button class="btn primary" id="setLicGo">Activate</button></div>
-      <p class="set-note"><a href="#" id="setLicGet">How to get a key</a></p></div>
+      <p class="set-note"><button class="btn" id="setLicBuy">Buy a key</button> <a href="#" id="setLicGet">How to get a key</a></p></div>
     <div class="set-row"><b>This device's library</b>
       <p class="set-note" id="setLocalText"></p>
       <button class="btn danger" id="setClearLocal">Clear this device's library</button></div>
@@ -313,6 +315,17 @@
     <div class="set-row"><b>Intro animation</b>
       <div class="seg" id="setIntro"><button data-v="minimal">Minimal</button><button data-v="rings">Rings</button><button data-v="equalizer">EQ</button><button data-v="wave">Wave</button><button data-v="glitch">Glitch</button><button data-v="burst">Burst</button></div></div>
     <p class="muted small"><span data-appname></span> v<span data-version></span> · Created by <strong data-credit></strong></p>
+  </div>
+</div>
+
+<div id="buyModal" class="modal hidden">
+  <div class="modal-box buy-box">
+    <button class="icon-btn close" id="buyClose" aria-label="Close"><i data-ic="close"></i></button>
+    <h2 id="buyTitle">Buy Pulsewave</h2>
+    <form id="buyForm" novalidate><div id="buyBody"></div>
+      <p class="srv-msg bad" id="buyMsg"></p>
+      <div class="ask-btns" id="buyBtns"><button type="button" class="btn" id="buyCancel">Cancel</button><button type="submit" class="btn primary hidden" id="buySend">Send order</button></div>
+    </form>
   </div>
 </div>
 

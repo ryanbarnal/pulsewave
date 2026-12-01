@@ -13,7 +13,7 @@ kbd{background:#1c1c36;border:1px solid #ffffff33;border-radius:5px;padding:1px 
 .muted{color:var(--muted)}footer{text-align:center;color:var(--muted);padding:20px 16px 40px}footer strong{color:var(--text)}
 details{margin:10px 0}summary{cursor:pointer;font-weight:600}
 body{font-weight:300}b,strong,h1,h3{font-weight:500}h1{font-weight:300;letter-spacing:.02em}section,nav,.card{border:1px solid #ffffff14}.btn{border:1px solid #fff!important;color:#fff!important;font-weight:400!important}.step{background:transparent!important;border:1px solid #fff;font-weight:400}.note{border-left:1px solid #fff!important}a{color:#fff}</style></head><body>
-<header><img src="logo.svg" alt=""><h1>Pulsewave User Manual</h1><p class="muted">Version 1.13 · Created by <strong>Ryan Ocbina Barnal</strong></p></header>
+<header><img src="logo.svg" alt=""><h1>Pulsewave User Manual</h1><p class="muted">Version 1.14 · Created by <strong>Ryan Ocbina Barnal</strong></p></header>
 <main>
 <nav><a href="#start">Getting started</a><a href="#look">Phone layout &amp; themes</a><a href="#install">Installing</a><a href="#play">Playing music</a><a href="#library">Library &amp; playlists</a><a href="#family">Family server</a><a href="#sync">Sync devices</a><a href="#viz">Visual effects</a><a href="#eq">Equalizer</a><a href="#lyrics">Lyrics</a><a href="#keys">Shortcuts</a><a href="#faq">FAQ &amp; troubleshooting</a></nav>
 
@@ -21,6 +21,7 @@ body{font-weight:300}b,strong,h1,h3{font-weight:500}h1{font-weight:300;letter-sp
 <ol><li>Open Pulsewave. The animated intro plays.</li>
 <li>Press <b>Tap to start</b>, or press <kbd>Enter</kbd>.</li>
 <li>Press <b>Add music</b> and choose one or more songs, or drag audio files onto the window.</li>
+<li>To add a whole music folder at once, press <b>Folder</b> next to <b>＋ Add</b> in the Library. Every song inside it, including in the folders inside it, is added. (Computers only; phones can't pick folders.)</li>
 <li>Playback starts on its own. Use the controls under the visuals.</li></ol>
 <p>Supported formats: MP3, M4A/AAC, WAV, OGG, OPUS and FLAC. FLAC depends on your browser or device. Your music stays on your device. Nothing is uploaded.</p>
 <p class="muted">Tip: name files <code>Artist - Title.mp3</code> and Pulsewave shows the artist and title separately.</p></section>
@@ -45,7 +46,7 @@ body{font-weight:300}b,strong,h1,h3{font-weight:500}h1{font-weight:300;letter-sp
 <h3>Windows</h3><ol><li>Download <b>Pulsewave-Setup.exe</b> from the <a href="https://pulsewave.ryanbarnal.com/download.html">download page</a>.</li><li>Run it. If Windows SmartScreen appears, click <b>More info → Run anyway</b>. The app is not code-signed yet.</li><li>Choose a folder and finish. Pulsewave appears in the Start menu and on the desktop.</li></ol>
 <h3>macOS</h3><ol><li>Download <b>Pulsewave.dmg</b>. Pick the Apple Silicon (arm64) version for M1/M2/M3/M4 Macs, or the Intel (x64) version.</li><li>Open it and drag <b>Pulsewave</b> into <b>Applications</b>.</li><li>The first time, <b>right-click the app → Open → Open</b>. macOS asks once because the app is not notarized yet.</li></ol>
 <h3>Free trial and activation (desktop app)</h3>
-<p>The Windows and Mac app is free for <b>30 days</b>. <b>Settings → Activation</b> shows how many days are left. After that it asks for an <b>activation key</b>: paste it in <b>Settings → Activation</b>, or on the screen that appears when the trial ends. One key works on all your computers. To get a key, email <a href="mailto:contact@ryanbarnal.com">contact@ryanbarnal.com</a>. Your library and playlists are kept the whole time. The web app and phone app are always free.</p>
+<p>The Windows and Mac app is free for <b>30 days</b>. <b>Settings → Activation</b> shows how many days are left. After that it asks for an <b>activation key</b>: paste it in <b>Settings → Activation</b>, or on the screen that appears when the trial ends. One key works on all your computers. To get a key, press <b>Buy a key</b> (₱299, paid once by GCash, Maya or bank transfer): pay, then fill in the short form with your receipt's reference number. Ryan checks the payment and emails your key, usually within a day. Or email <a href="mailto:contact@ryanbarnal.com">contact@ryanbarnal.com</a>. Your library and playlists are kept the whole time. The web app and phone app are always free.</p>
 <h3>Make Pulsewave your default music player</h3>
 <p>Then double-clicking a song on your computer opens Pulsewave and plays it straight away. A <code>.lrc</code> lyrics file with the same name, sitting next to the song, is picked up too. Songs opened this way are <b>not</b> copied into your library. Use <b>⋯ → Add to library</b> if you want to keep one. Select several songs and press Enter to play them all.</p>
 <p><b>Windows 10 / 11:</b> right-click any MP3 → <b>Open with → Choose another app</b> → <b>Pulsewave</b> → tick <b>Always use this app</b> → <b>OK</b>. Repeat once for each type you use (M4A, FLAC, WAV…). Or go to <b>Settings → Apps → Default apps → Pulsewave</b> and set each type there.</p>
@@ -97,8 +98,10 @@ body{font-weight:300}b,strong,h1,h3{font-weight:500}h1{font-weight:300;letter-sp
 <ul><li>Tap <b>🏠</b> to sign in, switch between the <b>family library</b> and this device's own library, or change your password.</li>
 <li><b>Share a playlist:</b> open it → <b>⋯ → Share with family</b>. Others see it with a 👪 badge and can play it or <b>Copy to my playlists</b>.</li>
 <li><b>Listen link:</b> <b>⋯ → Make a listen link</b> copies a link that anyone can open on pulsewave.ryanbarnal.com to play that playlist without an account. <b>⋯ → Turn off listen link</b> stops it.</li>
-<li><b>On the website:</b> once the admin has set up the public address, family can open pulsewave.ryanbarnal.com and tap <b>Sign in to Barnal Family Music</b>.</li>
-<li><b>Add music:</b> <b>＋ Add</b> uploads to the NAS if the admin allowed you to add music.</li>
+<li><b>Joining:</b> the admin copies an <b>invite link</b> from 🏠 and sends it with your name and password. Open it and sign in. A server's name is only shown to its signed-in members.</li>
+<li><b>More than one family?</b> 🏠 → <b>Add another family server</b>. You only ever see the servers you've signed in to; switch between them at the top of 🏠. <b>Sign out</b> removes a server from the device.</li>
+<li><b>Your own family server:</b> any family can run one at home. See the <a href="family-server.html">setup guide</a>.</li>
+<li><b>Add music:</b> <b>＋ Add</b> uploads songs to the NAS if the admin allowed you to add music. <b>Folder</b> adds a whole folder, including the folders inside it (on computers).</li>
 <li>The admin manages family members under 🏠: add people, reset passwords, choose who can add music, rescan the music folder.</li></ul></section>
 
 <section id="sync"><h2>3c. Sync between phone and computer ⇄</h2>
