@@ -102,9 +102,9 @@ function createWindow() {
   });
 }
 
-/* ---------- Automatic updates ---------- */
-// Windows: download in the background, then offer to restart (electron-updater + GitHub Releases).
-// Mac: an unsigned app can't replace itself, so we check GitHub and offer the download page.
+/* ---------- Automatic updates: a thin bar at the top of the window (like DupeSort) ----------
+   Hidden until a newer release is found. "Install update" downloads it, then:
+   Windows installs and reopens by itself; Mac downloads the disk image to drag into place. */
 const newer = (a, b) => {   // is version a newer than b?
   const x = String(a).replace(/^v/, "").split(".").map(Number), y = String(b).replace(/^v/, "").split(".").map(Number);
   for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
@@ -113,56 +113,92 @@ const newer = (a, b) => {   // is version a newer than b?
 const prefsFile = () => path.join(app.getPath("userData"), "update-prefs.json");
 const readPrefs = () => { try { return JSON.parse(fs.readFileSync(prefsFile(), "utf8")); } catch { return {}; } };
 const writePrefs = p => { try { fs.writeFileSync(prefsFile(), JSON.stringify(p)); } catch {} };
+const RELEASE_PAGE = v => `https://github.com/ryanbarnal/pulsewave/releases/tag/v${String(v).replace(/^v/, "")}`;
 
-let winUpdater = null, checking = false, readyVersion = null;
+let winUpdater = null, CancellationToken = null, checking = false, offered = null, busy = null, macFile = null;
+const sendUpdate = msg => { if (mainWin && rendererReady) mainWin.webContents.send("pw-update", msg); };
+function offer(rel) { offered = rel; sendUpdate({ type: "offer", version: rel.version, current: app.getVersion(), selfInstall: rel.selfInstall }); }
 function setupWindowsUpdater() {
-  try { winUpdater = require("electron-updater").autoUpdater; } catch { return; }
-  winUpdater.autoDownload = true;
-  winUpdater.autoInstallOnAppQuit = true;      // if you choose "Later", it installs the next time you quit
-  winUpdater.on("update-downloaded", async info => {
-    readyVersion = info.version;
-    const r = await dialog.showMessageBox(mainWin, {
-      type: "info", buttons: ["Restart now", "Later"], defaultId: 0, cancelId: 1,
-      title: "Update ready", message: `Pulsewave ${info.version} is ready to install`,
-      detail: "Restart Pulsewave to finish updating. Your library, playlists and settings are kept.\n\nIf you choose Later, it installs the next time you close Pulsewave."
-    });
-    if (r.response === 0) setImmediate(() => winUpdater.quitAndInstall(true, true));
-  });
+  try { const u = require("electron-updater"); winUpdater = u.autoUpdater; CancellationToken = u.CancellationToken; } catch { return; }
+  winUpdater.autoDownload = false;              // wait for "Install update"
+  winUpdater.autoInstallOnAppQuit = false;
+  winUpdater.on("download-progress", p => sendUpdate({ type: "progress", percent: Math.round(p.percent || 0) }));
   winUpdater.on("error", e => console.log("update error:", e && e.message));
 }
 async function checkForUpdates(manual) {
-  if (!app.isPackaged) { if (manual) dialog.showMessageBox(mainWin, { message: "Updates are checked in the installed app." }); return; }
-  if (checking) return; checking = true;
+  if (checking || busy) return; checking = true;
   try {
+    // test hook for development builds only
+    if (!app.isPackaged && process.env.PULSEWAVE_TEST_UPDATE) { const v = process.env.PULSEWAVE_TEST_UPDATE; if (manual || readPrefs().skip !== v) offer({ version: v, selfInstall: process.platform === "win32" }); return; }
+    if (!app.isPackaged) { if (manual) dialog.showMessageBox(mainWin, { message: "Updates are checked in the installed app." }); return; }
+    let rel = null;
     if (winUpdater) {
-      if (readyVersion) { if (manual) winUpdater.quitAndInstall(true, true); return; }
-      const r = await winUpdater.checkForUpdates();
-      const v = r && r.updateInfo && r.updateInfo.version;
-      if (manual) dialog.showMessageBox(mainWin, v && newer(v, app.getVersion())
-        ? { type: "info", message: `Downloading Pulsewave ${v}…`, detail: "You'll be asked to restart when it's ready." }
-        : { type: "info", message: "You're up to date", detail: `Pulsewave ${app.getVersion()} is the newest version.` });
+      const r = await winUpdater.checkForUpdates(), v = r && r.updateInfo && r.updateInfo.version;
+      if (v) rel = { version: v, selfInstall: true };
+    } else {
+      const res = await fetch(RELEASES_API, { headers: { "Accept": "application/vnd.github+json", "User-Agent": "Pulsewave-desktop" } });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const j = await res.json(), want = process.arch === "arm64" ? "Pulsewave-arm64.dmg" : "Pulsewave-x64.dmg";
+      const asset = (j.assets || []).find(a => a.name === want);
+      rel = { version: String(j.tag_name || "").replace(/^v/, ""), selfInstall: false, url: asset && asset.browser_download_url, name: want };
+    }
+    if (!rel || !newer(rel.version, app.getVersion())) {
+      if (manual) dialog.showMessageBox(mainWin, { type: "info", message: "Check for updates", detail: `You have the latest version of Pulsewave (${app.getVersion()}).` });
       return;
     }
-    // Mac (and anything else): look at the latest GitHub release
-    const res = await fetch(RELEASES_API, { headers: { "Accept": "application/vnd.github+json", "User-Agent": "Pulsewave-desktop" } });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const latest = (await res.json()).tag_name;
-    const prefs = readPrefs();
-    if (latest && newer(latest, app.getVersion()) && (manual || prefs.skip !== latest)) {
-      const r = await dialog.showMessageBox(mainWin, {
-        type: "info", buttons: ["Download", "Later", "Skip this version"], defaultId: 0, cancelId: 1,
-        title: "Update available", message: `Pulsewave ${latest.replace(/^v/, "")} is available`,
-        detail: `You have ${app.getVersion()}. Download the new version and drag it into Applications (choose Replace). Your library and playlists are kept.`
-      });
-      if (r.response === 0) shell.openExternal(DOWNLOAD_PAGE);
-      if (r.response === 2) writePrefs({ ...prefs, skip: latest });
-    } else if (manual) {
-      dialog.showMessageBox(mainWin, { type: "info", message: "You're up to date", detail: `Pulsewave ${app.getVersion()} is the newest version.` });
-    }
+    if (manual || readPrefs().skip !== rel.version) offer(rel);
   } catch (e) {
-    if (manual) dialog.showMessageBox(mainWin, { type: "warning", message: "Couldn't check for updates", detail: "Check your internet connection and try again." });
+    if (manual) dialog.showMessageBox(mainWin, { type: "info", message: "Check for updates", detail: "Couldn't reach GitHub to check for updates. Check your internet connection and try again." });
   } finally { checking = false; }
 }
+async function installUpdate() {
+  const rel = offered; if (!rel) return;
+  if (!app.isPackaged) { shell.openExternal(RELEASE_PAGE(rel.version)); return; }
+  if (rel.selfInstall && winUpdater) {
+    busy = { token: new CancellationToken() };
+    sendUpdate({ type: "progress", percent: 0 });
+    try {
+      await winUpdater.downloadUpdate(busy.token);
+      busy = null;
+      sendUpdate({ type: "installing", version: rel.version });
+      setTimeout(() => winUpdater.quitAndInstall(true, true), 1500);
+    } catch (e) {
+      const cancelled = busy && busy.cancelled; busy = null;
+      sendUpdate(cancelled ? { type: "cancelled" } : { type: "failed" });
+    }
+    return;
+  }
+  // Mac: download the disk image, then open it to drag into Applications
+  if (!rel.url) { shell.openExternal(DOWNLOAD_PAGE); return; }
+  const ctrl = new AbortController(); busy = { ctrl };
+  sendUpdate({ type: "progress", percent: 0 });
+  try {
+    const res = await fetch(rel.url, { signal: ctrl.signal });
+    if (!res.ok || !res.body) throw new Error("HTTP " + res.status);
+    const total = +res.headers.get("content-length") || 0, file = path.join(app.getPath("downloads"), rel.name), tmp = file + ".part";
+    const out = fs.createWriteStream(tmp); let got = 0, last = -1;
+    for await (const chunk of res.body) {
+      got += chunk.length; out.write(chunk);
+      const pct = total ? Math.floor(got / total * 100) : 0; if (pct !== last) { last = pct; sendUpdate({ type: "progress", percent: pct }); }
+    }
+    await new Promise(r => out.end(r)); fs.renameSync(tmp, file);
+    busy = null; macFile = file; shell.openPath(file);
+    sendUpdate({ type: "downloaded", version: rel.version, how: "Open the disk image and drag Pulsewave into Applications, replacing the old copy." });
+  } catch (e) {
+    const cancelled = ctrl.signal.aborted; busy = null;
+    sendUpdate(cancelled ? { type: "cancelled" } : { type: "failed" });
+  }
+}
+ipcMain.on("pw-update-action", (_e, action) => {
+  if (action === "install") installUpdate();
+  else if (action === "notes") shell.openExternal(RELEASE_PAGE(offered ? offered.version : app.getVersion()));
+  else if (action === "skip") { if (offered) writePrefs({ ...readPrefs(), skip: offered.version }); }
+  else if (action === "later") {
+    if (busy) { busy.cancelled = true; if (busy.token) busy.token.cancel(); if (busy.ctrl) busy.ctrl.abort(); }
+  }
+  else if (action === "show") { if (macFile) shell.openPath(macFile); }
+});
+ipcMain.on("pw-ready-updates", () => { if (offered && !busy) offer(offered); });
 
 const menu = [
   ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),

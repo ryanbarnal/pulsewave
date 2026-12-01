@@ -509,3 +509,19 @@ b,strong,h2,h3{font-weight:500}
 
 /* confirmation questions always sit above other windows */
 #askModal{z-index:70}
+
+/* ===== Update bar (desktop app) ===== */
+.upd-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 20px;background:var(--surface);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 0 12px;font-size:14px}
+.upd-text{flex:1;min-width:200px}
+.upd-text .muted{opacity:.85}
+.upd-prog{width:160px;height:2px;background:var(--line2);border-radius:2px;overflow:hidden}
+.upd-prog i{display:block;height:100%;width:0;background:var(--text);transition:width .2s}
+.upd-bar .btn{height:30px;font-size:13px;padding:0 11px}
+.upd-bar .btn:disabled{opacity:.4;cursor:default}
+@media (max-width:760px){.upd-bar{padding:8px 12px}}
+
+/* empty library on the lyrics screen: put "Drop music here" under the logo, not over it */
+.stage.lyrics-view .empty-hint{place-content:end center;padding-bottom:22px;z-index:3}
+.stage.lyrics-view .empty-hint p{margin:0 0 8px}
+.stage .btn,.stage .btn.primary{color:#fff;border-color:#ffffffb0}
+.stage .btn:hover{background:#ffffff14}

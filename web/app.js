@@ -45,6 +45,7 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
   folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
   folderIn: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5 12 16l2.5-2.5"/>',
+  book: '<path d="M4.5 5.5A2.5 2.5 0 0 1 7 3h12.5v15H7a2.5 2.5 0 0 0-2.5 2.5zM4.5 5.5v15M19.5 18v3H7"/>',
   headphones: '<path d="M3.5 17v-4.5a8.5 8.5 0 0 1 17 0V17"/><rect x="3" y="14.5" width="4" height="6" rx="1.5"/><rect x="17" y="14.5" width="4" height="6" rx="1.5"/>'
 };
 const ic = name => `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -2076,6 +2077,33 @@ function updateMini() {
   $("#miniTitle").textContent = t.title; $("#miniSub").textContent = t.artist;
   const a = artUrl(t); if ($("#miniArt").getAttribute("src") !== a) $("#miniArt").src = a;
 }
+
+/* ---------- Desktop app: update bar (like DupeSort) ---------- */
+(() => {
+  const D = window.pulsewaveDesktop; if (!D || !D.onUpdate) return;
+  const bar = $("#updBar"), text = $("#updText"), prog = $("#updProg"), pbar = $("#updProgBar");
+  const install = $("#updInstall"), later = $("#updLater"), skip = $("#updSkip"), notes = $("#updNotes");
+  let mode = "offer", last = null;
+  const busy = on => { prog.classList.toggle("hidden", !on); [install, skip, notes].forEach(b => b.disabled = on); later.textContent = on ? "Cancel" : "Later"; };
+  function showOffer(m) {
+    last = m; mode = "offer";
+    text.innerHTML = `<b>${esc(C.name)} ${esc(m.version)}</b> is available <span class="muted">(you have ${esc(m.current)})</span>`;
+    install.innerHTML = ic("check") + (m.selfInstall ? "Install update" : "Download");
+    skip.classList.remove("hidden"); busy(false); bar.classList.remove("hidden");
+  }
+  D.onUpdate(m => {
+    if (m.type === "offer") showOffer(m);
+    else if (m.type === "progress") { busy(true); text.innerHTML = `Downloading ${esc(C.name)} ${esc(last ? last.version : "")}…`; pbar.style.width = (m.percent || 0) + "%"; }
+    else if (m.type === "installing") { busy(true); later.disabled = true; pbar.style.width = "100%"; text.innerHTML = `Installing ${esc(C.name)} ${esc(m.version)}… it will open again in a moment.`; }
+    else if (m.type === "downloaded") { busy(false); prog.classList.add("hidden"); mode = "show"; text.innerHTML = `<b>${esc(C.name)} ${esc(m.version)}</b> is downloaded. ${esc(m.how)}`; install.innerHTML = ic("check") + "Show download"; skip.classList.add("hidden"); }
+    else if (m.type === "failed") { busy(false); text.innerHTML = "The download didn't finish. Try again, or get it from the release page (What's new)."; }
+    else if (m.type === "cancelled") { bar.classList.add("hidden"); if (last) showOffer(last); bar.classList.add("hidden"); }
+  });
+  install.onclick = () => D.updateAction(mode === "show" ? "show" : "install");
+  notes.onclick = () => D.updateAction("notes");
+  skip.onclick = () => { D.updateAction("skip"); bar.classList.add("hidden"); };
+  later.onclick = () => { D.updateAction("later"); bar.classList.add("hidden"); };
+})();
 
 /* ---------- Desktop app: 30-day free trial, then activation (the web app stays free) ---------- */
 (() => {
