@@ -506,3 +506,6 @@ b,strong,h2,h3{font-weight:500}
 .lock-box p{margin:0}
 #lockKey{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;resize:none;text-align:left}
 .lock-links a{color:var(--text)}
+
+/* confirmation questions always sit above other windows */
+#askModal{z-index:70}

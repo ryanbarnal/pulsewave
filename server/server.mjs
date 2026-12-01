@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { parseFile } from "music-metadata";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "1.7.1";
+const VERSION = "1.8.0";
 const PORT = +(process.env.PORT || 8095);
 const MUSIC_DIR = path.resolve(process.env.MUSIC_DIR || "/music");
 const DATA_DIR = path.resolve(process.env.DATA_DIR || "/data");
@@ -424,6 +424,34 @@ async function api(req, res, url) {
     if (!me.admin) return err(res, 403, "Admins only");
     db.hidden[m[1]] = true; save("hidden", db.hidden);
     return send(res, 200, { ok: true });
+  }
+  /* ----- admin: songs uploaded through the app (Pulsewave Uploads) ----- */
+  if (p === "uploads") {
+    if (!me.admin) return err(res, 403, "Admins only");
+    const inDir = (s, dir) => s.abs === dir || s.abs.startsWith(dir + path.sep);
+    if (M === "GET") {
+      let people = []; try { people = fs.readdirSync(UPLOAD_DIR, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name); } catch {}
+      const out = people.map(name => { const dir = path.join(UPLOAD_DIR, name), list = Object.values(db.library.songs).filter(s => inDir(s, dir));
+        return { name, count: list.length, bytes: list.reduce((a, s) => a + (s.size || 0), 0) }; });
+      return send(res, 200, { folder: path.relative(path.dirname(MUSIC_DIR), UPLOAD_DIR), people: out });
+    }
+    if (M === "DELETE") {
+      const who = url.searchParams.get("person");
+      const dir = who ? path.join(UPLOAD_DIR, safeName(who)) : UPLOAD_DIR;
+      if (dir !== UPLOAD_DIR && !dir.startsWith(UPLOAD_DIR + path.sep)) return err(res, 400, "Bad folder");
+      if (!dir.startsWith(MUSIC_DIR + path.sep) && !dir.startsWith(UPLOAD_DIR)) return err(res, 400, "Bad folder");
+      const gone = Object.values(db.library.songs).filter(s => inDir(s, dir));
+      try { await fsp.rm(dir, { recursive: true, force: true }); } catch (e) { return err(res, 500, "Couldn't delete the files: " + e.message); }
+      for (const s of gone) {
+        delete db.library.songs[s.id];
+        for (const f of fs.readdirSync(CACHE_DIR)) if (f.startsWith(s.id + "-")) fs.rmSync(path.join(CACHE_DIR, f), { force: true });
+        if (s.art && !s.art.startsWith("dir:")) fs.rmSync(path.join(DATA_DIR, "art", s.art), { force: true });
+        fs.rmSync(path.join(DATA_DIR, "emb", s.id + ".lrc"), { force: true });
+      }
+      persistLibrary();
+      log(`uploads: ${me.name} deleted ${gone.length} uploaded song(s)${who ? ` from ${who}` : ""}`);
+      return send(res, 200, { ok: true, deleted: gone.length });
+    }
   }
   if (p === "hidden" && M === "DELETE") {   // bring back everything the admin removed
     if (!me.admin) return err(res, 403, "Admins only");

@@ -532,7 +532,9 @@ const Srv = (() => {
         <button class="btn primary" id="lkGo">Make key</button><div id="lkOut"></div></div>
         <ul class="srv-users" id="lkList"></ul>
         <h3>Music library</h3><p class="muted" id="srvLib">…</p>
-        <div class="srv-actions"><button class="btn" id="srvScan">Rescan music folder</button><button class="btn" id="srvUnhide">Restore removed songs</button></div>` : ""}`;
+        <div class="srv-actions"><button class="btn" id="srvScan">Rescan music folder</button><button class="btn" id="srvUnhide">Restore removed songs</button></div>
+        <h3>Uploaded songs</h3><p class="muted small">Songs added from the app are kept on the NAS in their own folder, separate from your music. Deleting them here removes the files for good. Your own music is never touched.</p>
+        <ul class="srv-users" id="upList"><li class="muted">Loading…</li></ul>` : ""}`;
     $("#srvUse").onchange = async e => { cfg.use = e.target.checked; store.set("server", cfg); location.reload(); };
     $("#srvOut").onclick = async () => { try { await call("logout", { method: "POST" }); } catch {} cfg.token = null; cfg.user = null; store.set("server", cfg); location.reload(); };
     const f = $("#srvForget"); if (f) f.onclick = () => { store.set("server", null); location.reload(); };
@@ -580,6 +582,23 @@ const Srv = (() => {
         $("#lkName").value = $("#lkMail").value = ""; loadKeys();
       } catch (er) { msg(er.message, true); }
     };
+    const mb = b => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(0.1, b / 1e6).toFixed(1) + " MB";
+    const loadUploads = async () => {
+      try {
+        const r = await call("uploads"), total = r.people.reduce((a, x) => a + x.count, 0);
+        $("#upList").innerHTML = !r.people.length || !total ? '<li class="muted">No uploaded songs.</li>' :
+          r.people.filter(x => x.count).map(x => `<li><span class="un"><b>${esc(x.name)}</b><small>${plural(x.count, "song")} · ${mb(x.bytes)}</small></span><button class="btn danger" data-up-del="${esc(x.name)}">Delete</button></li>`).join("") +
+          `<li><span class="un"><b>Everyone's uploads</b><small>${plural(total, "song")} · ${mb(r.people.reduce((a, x) => a + x.bytes, 0))}</small></span><button class="btn danger" data-up-del="">Delete all</button></li>`;
+      } catch (er) { $("#upList").innerHTML = `<li class="muted">${esc(er.message)}</li>`; }
+    };
+    $("#upList").onclick = async e => {
+      const b = e.target.closest("[data-up-del]"); if (!b) return;
+      const who = b.dataset.upDel;
+      if (!await ask(who ? `Delete ${who}'s uploads?` : "Delete all uploaded songs?", null, "Delete", `${who ? `Every song ${who} added from the app` : "Every song anyone added from the app"} will be deleted from the NAS for good, and removed from playlists. Your own music folder isn't touched.`)) return;
+      try { const r = await call("uploads" + (who ? "?person=" + encodeURIComponent(who) : ""), { method: "DELETE" }); await reload(); loadUploads(); libInfo(); msg(`Deleted ${plural(r.deleted, "song")} ✓`); }
+      catch (er) { msg(er.message, true); }
+    };
+    loadUploads();
     loadKeys();
     loadUsers().catch(er => msg(er.message, true)); libInfo();
   }
@@ -615,7 +634,9 @@ const DB = (() => {
   return {
     all: n => run(n, "readonly", s => s.getAll()).catch(() => []),
     put: (n, v) => run(n, "readwrite", s => s.put(v)).catch(e => toast("Couldn't save to this device (" + ((e && e.name) || "storage error") + ")")),
-    del: (n, k) => run(n, "readwrite", s => s.delete(k)).catch(() => {})
+    del: (n, k) => run(n, "readwrite", s => s.delete(k)).catch(() => {}),
+    clear: n => run(n, "readwrite", s => s.clear()).catch(() => {}),
+    count: n => run(n, "readonly", s => s.count()).catch(() => 0)
   };
 })();
 // keep = true when applying a change that came from another device (don't re-stamp it)
@@ -2004,6 +2025,21 @@ addEventListener("keydown", e => {
   dots.onclick = e => { const b = e.target.closest("button"); if (b) { LOOK.accent = b.dataset.v; applyLook(); } };
   $("#setMode").onclick = e => { const b = e.target.closest("button"); if (b) { LOOK.mode = b.dataset.v; applyLook(); } };
   $("#setQuality").onclick = e => { const b = e.target.closest("button"); if (b) { LOOK.quality = b.dataset.v; applyLook(); } };
+  // This device's own library (not the family server)
+  const localInfo = async () => {
+    const n = await DB.count("songs"); let used = "";
+    try { const e = await navigator.storage.estimate(); if (e.usage > 5e6) used = ` · about ${(e.usage / 1e6).toFixed(0)} MB`; } catch {}
+    $("#setLocalText").textContent = n ? `${plural(n, "song")} saved on this device${used}.` : "No songs are saved on this device.";
+    $("#setClearLocal").disabled = !n;
+  };
+  $("#setBtn").addEventListener("click", localInfo);
+  $("#setClearLocal").onclick = async () => {
+    const paired = store.get("devices", []).length;
+    if (!await ask("Clear this device's library?", null, "Delete", "Every song, playlist, folder and favourite saved on this device will be removed. The music files elsewhere on your computer, and the family server, are not touched." + (paired ? "\n\nYour paired devices keep their own copies and may send songs back the next time they sync." : ""))) return;
+    if (!Srv.on()) { if (tracks.some(t => !t.remote)) stopAll(); songs.forEach(s => { if (s.url) URL.revokeObjectURL(s.url); if (s.artUrl) URL.revokeObjectURL(s.artUrl); }); songs = []; playlists = []; folders = []; }
+    await Promise.all([DB.clear("songs"), DB.clear("playlists")]);
+    view = { type: "playlists" }; render(); localInfo(); toast("This device's library is now empty");
+  };
   const ap = $("#setAutoplay"); ap.checked = store.get("autoplay", true); ap.onchange = () => store.set("autoplay", ap.checked);
   const sq = $("#setStream"), markSq = () => sq.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.v === store.get("streamQ", "auto")));
   sq.onclick = e => { const b = e.target.closest("button"); if (b) { store.set("streamQ", b.dataset.v); markSq(); toast("Applies from the next song"); } };
