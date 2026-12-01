@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { parseFile } from "music-metadata";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "1.9.0";
+const VERSION = "1.9.1";
 const PORT = +(process.env.PORT || 8095);
 const MUSIC_DIR = path.resolve(process.env.MUSIC_DIR || "/music");
 const DATA_DIR = path.resolve(process.env.DATA_DIR || "/data");
@@ -397,6 +397,7 @@ async function api(req, res, url) {
     delete db.shares[m[1]]; save("shares", db.shares); return send(res, 200, { ok: true });
   }
   if (p === "upload" && M === "PUT") {
+    // (uploaded files and folders are opened up below, so the NAS owner can move or delete them in File Station)
     if (!me.upload && !me.admin) return err(res, 403, "Ask the admin for permission to add music");
     const name = safeName(url.searchParams.get("name")), folder = safeName(url.searchParams.get("folder") || "");
     if (!name || !AUDIO_EXT.has(path.extname(name).toLowerCase())) return err(res, 400, "Only audio files can be added");
@@ -411,6 +412,7 @@ async function api(req, res, url) {
       req.pipe(out); out.on("finish", resolve); out.on("error", reject); req.on("error", reject);
     }).catch(e => { try { fs.unlinkSync(tmp); } catch {} log(`upload failed for ${me.name}: ${e.message}`); throw e; });
     await fsp.rename(tmp, dest);
+    openUp(dest);
     // add it to the library right away, no full rescan needed
     const song = await readSong(dest, await fsp.stat(dest), null);
     song.uploader = me.name; delete db.hidden[song.id];
@@ -536,12 +538,34 @@ const server = http.createServer(async (req, res) => {
   serveFile(req, res, file, MIME[ext] || "application/octet-stream", { "Cache-Control": ext === ".html" || file.endsWith("sw.js") ? "no-cache" : "public, max-age=3600" });
 });
 
+/* The server runs as root inside Docker, so anything it creates would belong to root, and the NAS owner
+   couldn't delete it in File Station. Uploaded songs and their folders are made editable by everyone on the NAS. */
+function openUp(target) {
+  try {
+    const rel = path.relative(UPLOAD_DIR, target); if (rel.startsWith("..")) return;
+    let p = UPLOAD_DIR; fs.chmodSync(p, 0o777);
+    for (const part of rel.split(path.sep).filter(Boolean)) { p = path.join(p, part); fs.chmodSync(p, fs.statSync(p).isDirectory() ? 0o777 : 0o666); }
+  } catch {}
+}
+function openUpAll(dir = UPLOAD_DIR) {
+  let n = 0;
+  try {
+    fs.chmodSync(dir, 0o777); n++;
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) n += openUpAll(p); else { try { fs.chmodSync(p, 0o666); n++; } catch {} }
+    }
+  } catch {}
+  return n;
+}
+
 server.listen(PORT, () => {
   log(`Pulsewave Server ${VERSION} "${SERVER_NAME}" on port ${PORT}`);
   log(`music: ${MUSIC_DIR}  data: ${DATA_DIR}  uploads: ${UPLOAD_DIR}`);
   log(hasFfmpeg ? "lighter streaming: on (ffmpeg found)" : "lighter streaming: off (ffmpeg not found)");
   if (PUBLIC_URL) log(`public address: ${PUBLIC_URL}${TRUST_PROXY ? " (behind a proxy/tunnel)" : ""}`);
   if (!Object.keys(db.users).length) log("No accounts yet: open the server in a browser to create the admin account.");
+  if (fs.existsSync(UPLOAD_DIR)) log(`uploads: ${openUpAll()} files and folders made editable from the NAS`);
   scan().catch(e => log("scan failed", e.message));
   setInterval(() => scan().catch(() => {}), RESCAN_HOURS * 3600e3);
 });
